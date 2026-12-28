@@ -41,7 +41,7 @@ final class App: NSObject, NSApplicationDelegate, WKUIDelegate {
         web.uiDelegate = self
         window = NSWindow(contentRect: web.frame, styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
         window.title = "Shardfall"; window.backgroundColor = .black; window.contentView = web
-        window.collectionBehavior = [.fullScreenPrimary]; window.center()
+        window.collectionBehavior = [.fullScreenPrimary]; window.center(); window.isRestorable = false
         window.makeKeyAndOrderFront(nil); window.makeFirstResponder(web)
         NSApp.activate(ignoringOtherApps: true)
         if env["SHARDFALL_WINDOWED"] == nil && !selfTest { window.toggleFullScreen(nil) }
@@ -114,6 +114,23 @@ final class App: NSObject, NSApplicationDelegate, WKUIDelegate {
         }
     }
 
+    @objc func menuUninstall() {
+        let a = NSAlert()
+        a.alertStyle = .critical
+        a.messageText = "Uninstall Shardfall?"
+        a.informativeText = "The app, your saved progress and its downloaded updates will move to the Trash. You can get them back until you empty the Trash."
+        a.addButton(withTitle: "Cancel"); a.addButton(withTitle: "Uninstall")
+        if a.runModal() != .alertSecondButtonReturn { return }
+        health?.invalidate()
+        web.load(URLRequest(url: URL(string: "about:blank")!))
+        let left = uninstall(home: FileManager.default.homeDirectoryForCurrentUser, app: Bundle.main.bundleURL) {
+            try FileManager.default.trashItem(at: $0, resultingItemURL: nil)
+        }
+        if left.isEmpty { tell("Shardfall is uninstalled", "Empty the Trash to remove it for good.") }
+        else { tell("Some things could not be moved", "Drag these to the Trash yourself:\n\n" + left.map(\.path).joined(separator: "\n")) }
+        NSApp.terminate(nil)
+    }
+
     func tell(_ title: String, _ text: String) {
         if selfTest { return }
         let a = NSAlert(); a.messageText = title; a.informativeText = text; a.runModal()
@@ -156,7 +173,8 @@ func item(_ title: String, _ action: Selector, _ key: String, _ flags: NSEvent.M
     let i = NSMenuItem(title: title, action: action, keyEquivalent: key); i.keyEquivalentModifierMask = flags; return i
 }
 let check = item("Check for Updates…", #selector(App.menuCheck), ""); check.target = delegate
-menu("Shardfall", [check, .separator(), item("Hide Shardfall", #selector(NSApplication.hide(_:)), "h"), item("Quit Shardfall", #selector(NSApplication.terminate(_:)), "q")])
+let remove = item("Uninstall Shardfall…", #selector(App.menuUninstall), ""); remove.target = delegate
+menu("Shardfall", [check, remove, .separator(), item("Hide Shardfall", #selector(NSApplication.hide(_:)), "h"), item("Quit Shardfall", #selector(NSApplication.terminate(_:)), "q")])
 menu("View", [item("Full Screen", #selector(NSWindow.toggleFullScreen(_:)), "f", [.command, .control])])
 menu("Window", [item("Minimize", #selector(NSWindow.performMiniaturize(_:)), "m"), item("Close", #selector(NSWindow.performClose(_:)), "w")])
 app.mainMenu = bar

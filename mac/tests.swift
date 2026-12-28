@@ -42,6 +42,23 @@ func check(_ ok: Bool, _ name: String) { print(ok ? "ok   \(name)" : "FAIL \(nam
         store.rollback()
         check(store.active().version == 1 && text() == "v1", "falling back twice reaches the built-in game")
         check(Store(dir: root.appendingPathComponent("store"), bundled: bundled, bundledVersion: 5).active().version == 5, "a newer app beats an older download")
+        // Uninstall, on a pretend home folder. "Trash" is a stand-in that moves into a test folder.
+        let home = root.appendingPathComponent("home"), trash = root.appendingPathComponent("trash")
+        try fm.createDirectory(at: trash, withIntermediateDirectories: true)
+        func at(_ p: String) -> URL { home.appendingPathComponent(p) }
+        func make(_ p: String) throws { try fm.createDirectory(at: at(p).deletingLastPathComponent(), withIntermediateDirectories: true); try Data("x".utf8).write(to: at(p)) }
+        func exists(_ p: String) -> Bool { fm.fileExists(atPath: at(p).path) }
+        let mine = ["Library/Application Support/Shardfall/current.html", "Library/WebKit/game.shardfall.mac/save", "Library/Caches/game.shardfall.mac/c", "Library/HTTPStorages/game.shardfall.mac/h", "Library/Preferences/game.shardfall.mac.plist", "Library/Saved Application State/game.shardfall.mac.savedState/w", "Applications/Shardfall.app/Contents/x"]
+        let others = ["Library/Application Support/Shardfall-signing/key", "Library/WebKit/com.other.app/save", "Library/Preferences/com.other.plist", "Documents/keep.txt"]
+        for p in mine + others { try make(p) }
+        var moved = 0
+        let toTrash: (URL) throws -> Void = { moved += 1; try fm.moveItem(at: $0, to: trash.appendingPathComponent("\(moved)")) }
+        check(uninstall(home: home, app: at("Applications/Shardfall.app"), toTrash: toTrash).isEmpty, "uninstall reports no problems")
+        check(mine.allSatisfy { !exists($0) }, "uninstall takes away the app, saves, downloads and settings")
+        check(others.allSatisfy { exists($0) }, "uninstall leaves the signing key and other apps alone")
+        check(moved == 7, "everything removed went to the Trash")
+        check(uninstall(home: home, app: at("Applications/Shardfall.app"), toTrash: toTrash).isEmpty, "uninstalling again is not a problem")
+        check(uninstall(home: home, app: at("Documents"), toTrash: { _ in throw BadDownload() }).count == 1, "something that cannot be moved is reported")
         print(failed == 0 ? "All tests passed" : "\(failed) FAILED"); exit(failed == 0 ? 0 : 1)
     }
 }
